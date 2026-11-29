@@ -3,11 +3,12 @@ import sys
 import json
 import glob
 import time
+import hmac
 import sqlite3
 from datetime import datetime
 from contextlib import closing
 import pandas as pd
-from flask import Flask, render_template, request, redirect, url_for, flash, abort, session, jsonify
+from flask import Flask, Response, render_template, request, redirect, url_for, flash, abort, session, jsonify
 from markupsafe import Markup, escape
 from dotenv import load_dotenv
 
@@ -24,6 +25,22 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-secret-key-change-in-prod")
 DB_PATH = "reviews.db"
 jobs = JobRunner(max_parallel=int(os.environ.get("RE_MAX_JOBS", "2")))
+
+# 팀원에게 공개할 때 쓰는 접속 비밀번호 (브라우저 기본 로그인 창). 비워 두면 비밀번호 없이 열린다.
+ACCESS_USER = os.environ.get("RE_USER", "re")
+ACCESS_PASSWORD = os.environ.get("RE_PASSWORD", "")
+
+
+@app.before_request
+def require_password():
+    if not ACCESS_PASSWORD:
+        return None
+    auth = request.authorization
+    # 한글 비밀번호도 비교할 수 있게 bytes로 비교한다.
+    if (auth and hmac.compare_digest((auth.username or "").encode(), ACCESS_USER.encode())
+            and hmac.compare_digest((auth.password or "").encode(), ACCESS_PASSWORD.encode())):
+        return None
+    return Response("접속 비밀번호가 필요합니다.", 401, {"WWW-Authenticate": 'Basic realm="RE review", charset="UTF-8"'})
 jobs.on_error = lambda exc: app.logger.exception("백그라운드 분석 실패", exc_info=exc)
 CSV_PATH = "all_stores_reviews.csv"
 
@@ -706,7 +723,10 @@ def highlight_evidence(text, ai_json):
 if __name__ == "__main__":
     # 로그를 파일로 남길 때도 크롤러 진행 메시지가 바로 보이게 한다.
     sys.stdout.reconfigure(line_buffering=True)
+    host = os.environ.get("RE_HOST", "127.0.0.1")
+    if host not in ("127.0.0.1", "localhost") and not ACCESS_PASSWORD:
+        sys.exit("[보안] 외부에 공개하려면(RE_HOST=0.0.0.0 등) .env에 RE_PASSWORD를 지정하세요.")
     init_db()
     # 기본은 기존과 같은 개발 모드. 시연 서버에서는 RE_DEBUG=0으로 끈다.
-    app.run(host=os.environ.get("RE_HOST", "127.0.0.1"), port=int(os.environ.get("RE_PORT", "5000")),
+    app.run(host=host, port=int(os.environ.get("RE_PORT", "5000")),
             debug=os.environ.get("RE_DEBUG", "1") == "1", threaded=True)

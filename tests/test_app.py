@@ -177,3 +177,10 @@ def test_upgrades_old_database(tmp_path, monkeypatch):
     A.init_db()
     html = A.app.test_client().get("/places/1").get_data(as_text=True)
     assert "RE " in html and '<mark class="ev ev-positive"' in html
+
+
+def test_password_required_when_set(client, monkeypatch):
+    monkeypatch.setattr(A, "ACCESS_PASSWORD", "비밀1234")
+    assert client.get("/").status_code == 401
+    assert client.get("/", auth=("re", "틀림")).status_code == 401
+    assert client.get("/", auth=("re", "비밀1234")).status_code == 200
