@@ -9,3 +9,9 @@ __pycache__/
 
 # API 키
 .env
+
+# AI 모델 가중치 (443MB, GitHub 100MB 제한 초과 → RE_model_weights_v2.2.zip으로 별도 공유)
+model/*
+!model/README.txt
+# 테스트 캐시
+.pytest_cache/
