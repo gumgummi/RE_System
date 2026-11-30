@@ -69,6 +69,12 @@
       border-color: #eef1f6 !important;
       padding: 16px 20px;
     }
+    .review-item:target { background: #fff8e1; }
+    mark.ev { padding: 0 2px; border-radius: 3px; color: inherit; }
+    mark.ev-positive { background: #d9f5e4; }
+    mark.ev-negative { background: #fde2e2; }
+    mark.ev-neutral { background: #eceff5; }
+    .check-list blockquote { border-left: 3px solid #e5e8ef; padding-left: 10px; margin: 6px 0 0; color: #4b5563; }
   </style>
 </head>
 <body>
@@ -115,7 +121,14 @@
               <span id="ratingBadge" class="badge rounded-pill text-bg-success">집계 완료</span>
             </div>
             {% if place.address %}<div>{{ place.address }}</div>{% endif %}
-            <a href="{{ url_for('search', q=query, choose=1) }}">{{ '다른 지점 선택' if place.kakao_id else '이 기록의 실제 지점 찾기' }}</a>
+            {% if place.kakao_id %}
+              <a href="https://place.map.kakao.com/{{ place.kakao_id }}" target="_blank" rel="noopener">카카오맵에서 보기</a> ·
+              <a href="{{ url_for('search', q=query, choose=1) }}">다른 지점 선택</a>
+            {% elif place.naver_id %}
+              <a href="https://map.naver.com/p/entry/place/{{ place.naver_id }}" target="_blank" rel="noopener">네이버 지도에서 보기</a>
+            {% else %}
+              <a href="{{ url_for('search', q=query, choose=1) }}">이 기록의 실제 지점 찾기</a>
+            {% endif %}
             <div class="text-muted small">검색어: "{{ query }}" · 업데이트: {{ place['updated_at'] or '-' }}</div>
           </div>
         </div>
@@ -139,10 +152,83 @@
       <hr class="my-4" style="border-color: #eef1f6;">
 
       <div>
-        <div class="fw-bold mb-2">AI 종합 리뷰 분석</div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <span class="fw-bold">AI 종합 리뷰 분석</span>
+          {% if analysis %}
+            <span class="badge rounded-pill text-bg-primary">RE {{ analysis.re_score }}점 · {{ analysis.grade }}</span>
+            <small class="text-muted">{{ analysis.model }} · 신뢰도 {{ (analysis.reliability * 100)|round|int }}%</small>
+          {% else %}
+            <span class="badge rounded-pill text-bg-secondary">모델 미설치</span>
+          {% endif %}
+        </div>
         <p class="mb-0 text-secondary" style="line-height: 1.65;">{{ place['summary'] or '요약 데이터가 없습니다.' }}</p>
+        {% if analysis and analysis.penalties %}
+          <div class="small text-danger mt-2">감점: {{ analysis.penalties|join(' · ') }}</div>
+        {% endif %}
       </div>
     </div>
+
+    {% if analysis %}
+    <!-- 항목별 감성 (AI) -->
+    <div class="dashboard-card p-4 mb-4">
+      <h6 class="fw-bold mb-1">항목별 감성 분석</h6>
+      <p class="text-muted small mb-3">리뷰에서 찾은 근거 구절의 긍정·부정 비율입니다. 50점이 중립이며, 언급이 적은 항목은 50점 쪽으로 보정됩니다.</p>
+      <div class="d-flex flex-column gap-3">
+        {% for name in aspect_order %}
+          {% set a = analysis.aspects[name] %}
+          {% if a.mentions > 0 %}
+            {% set color = '#1f9d55' if a.score >= 60 else ('#dc2626' if a.score < 45 else '#d97706') %}
+            <div>
+              <div class="d-flex justify-content-between small mb-1">
+                <span class="fw-semibold">{{ name }} <span class="text-muted fw-normal">{{ a.score|round|int }}점</span></span>
+                <span class="text-muted">긍정 {{ a.positive }} · 중립 {{ a.neutral }} · 부정 {{ a.negative }}</span>
+              </div>
+              <div class="metric-track">
+                <div class="metric-fill" style="width: {{ a.score }}%; background: {{ color }};"></div>
+              </div>
+            </div>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="small text-muted mt-3">
+        리뷰 본문의 <mark class="ev ev-positive">초록</mark>은 긍정, <mark class="ev ev-negative">빨강</mark>은 부정 근거 구절입니다. 구절에 마우스를 올리면 항목이 보입니다.
+      </div>
+    </div>
+
+    <!-- 의심 리뷰 점검 -->
+    <div class="dashboard-card p-4 mb-4 check-list">
+      <h6 class="fw-bold mb-1">리뷰 신뢰도 점검</h6>
+      <p class="text-muted small mb-3">규칙과 AI 판독으로 찾은 점검 대상입니다. 문제가 확정된 리뷰는 아니며, 비율이 높으면 RE 점수에서 감점됩니다.</p>
+      {% set checks = [
+        ('별점-본문 불일치', analysis.mismatches, '별점은 높은데 본문이 부정적이거나, 별점은 낮은데 본문이 긍정적인 리뷰'),
+        ('광고·이벤트성 표현', analysis.events, '리뷰 이벤트·협찬·쿠폰 같은 표현이 있는 리뷰'),
+        ('유사(반복) 리뷰', analysis.similar_pairs, '같은 매장 안에서 문장이 거의 같은 리뷰 쌍'),
+      ] %}
+      {% for label, items, desc in checks %}
+        <details class="mb-2" {% if items and loop.first %}open{% endif %}>
+          <summary class="fw-semibold">{{ label }} <span class="badge {{ 'text-bg-warning' if items else 'text-bg-light' }}">{{ items|length }}</span>
+            <small class="text-muted fw-normal">— {{ desc }}</small></summary>
+          {% for it in items[:10] %}
+            <div class="small mt-2">
+              {% if it.review_id %}
+                <a href="#r-{{ it.review_id }}">리뷰 보기</a>
+                {% if it.rating %}· 별점 {{ it.rating }} / AI 판정 {{ {'positive': '긍정', 'negative': '부정', 'mixed': '혼합', 'none': '판단 없음'}.get(it.ai_sentiment, it.ai_sentiment) }}{% endif %}
+                {% if it.types %}· {{ it.types|join(', ') }}{% endif %}
+                <blockquote>{{ it.text }}</blockquote>
+              {% else %}
+                <a href="#r-{{ it.a }}">리뷰 A</a> · <a href="#r-{{ it.b }}">리뷰 B</a> · 유사도 {{ (it.similarity * 100)|round|int }}%
+                <blockquote>{{ review_texts.get(it.a, '')[:120] }}</blockquote>
+                <blockquote>{{ review_texts.get(it.b, '')[:120] }}</blockquote>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="small text-muted mt-2">해당하는 리뷰가 없습니다.</div>
+          {% endfor %}
+          {% if items|length > 10 %}<div class="small text-muted mt-2">외 {{ items|length - 10 }}건</div>{% endif %}
+        </details>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     <!-- 차트 영역 (2열) -->
     <div class="row g-4 mb-4">
@@ -196,12 +282,12 @@
       <div class="dashboard-card overflow-hidden">
         <div class="list-group list-group-flush">
           {% for ur in user_reviews %}
-            <div class="list-group-item review-item">
+            <div class="list-group-item review-item" id="r-u{{ ur['id'] }}">
               <div class="d-flex justify-content-between align-items-center">
-                <strong>{{ ur['nickname'] or '익명' }}</strong>
+                <span><strong>{{ ur['nickname'] or '익명' }}</strong>{% set sent = analysis.review_sentiments.get('u' ~ ur['id']) if analysis else none %}{% if sent %} <span class="badge {{ {'positive': 'text-bg-success', 'negative': 'text-bg-danger', 'mixed': 'text-bg-warning'}.get(sent, 'text-bg-light') }}">{{ {'positive': '긍정', 'negative': '부정', 'mixed': '혼합', 'none': '판단 없음'}.get(sent, sent) }}</span>{% endif %}</span>
                 <small class="text-muted">★ {{ ur['rating'] }} · {{ ur['created_at'] }}</small>
               </div>
-              <p class="mb-0 mt-2 text-secondary">{{ ur['content'] }}</p>
+              <p class="mb-0 mt-2 text-secondary">{{ ur['content']|highlight(ur['ai_json']) }}</p>
             </div>
           {% else %}
             <div class="list-group-item review-item text-muted">아직 직접 작성된 리뷰가 없습니다.</div>
@@ -216,12 +302,12 @@
       <div class="dashboard-card overflow-hidden">
         <div class="list-group list-group-flush">
           {% for cr in crawled_reviews %}
-            <div class="list-group-item review-item">
+            <div class="list-group-item review-item" id="r-c{{ cr['id'] }}">
               <div class="d-flex justify-content-between align-items-center">
-                <span class="badge text-bg-dark">{{ cr['platform'] or '플랫폼' }}</span>
+                <span><span class="badge text-bg-dark">{{ cr['platform'] or '플랫폼' }}</span>{% set sent = analysis.review_sentiments.get('c' ~ cr['id']) if analysis else none %}{% if sent %} <span class="badge {{ {'positive': 'text-bg-success', 'negative': 'text-bg-danger', 'mixed': 'text-bg-warning'}.get(sent, 'text-bg-light') }}">{{ {'positive': '긍정', 'negative': '부정', 'mixed': '혼합', 'none': '판단 없음'}.get(sent, sent) }}</span>{% endif %}</span>
                 <small class="text-muted">평점: {{ cr['rating'] if cr['rating'] is not none else '-' }} · {{ cr['review_date'] or '-' }}</small>
               </div>
-              <p class="mb-0 mt-2 text-secondary">{{ cr['review'] }}</p>
+              <p class="mb-0 mt-2 text-secondary">{{ cr['review']|highlight(cr['ai_json']) }}</p>
             </div>
           {% else %}
             <div class="list-group-item review-item text-muted">수집된 크롤링 리뷰가 없습니다.</div>

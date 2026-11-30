@@ -96,10 +96,11 @@
 
       <h1 class="hero-title mb-3">
         이 가게 후기, 진짜일까?<br>
-        리뷰를 확인할 매장을 찾아보세요
+        매장 URL을 넣으면 AI가 리뷰를 판독합니다
       </h1>
       <p class="hero-desc mb-4">
-        상호와 주소를 확인하고 지점을 선택하면 리뷰를 볼 수 있습니다.
+        카카오맵·네이버 지도에서 매장 주소(URL)를 복사해 붙여넣으세요. 리뷰를 모아 항목별 감성과 RE 점수를 보여줍니다.
+        매장 이름으로 검색할 수도 있습니다.
       </p>
 
       <form id="searchForm" action="/search" method="get" class="search-box-wrap d-flex align-items-center mb-3">
@@ -108,17 +109,19 @@
           type="text"
           name="q"
           class="form-control flex-grow-1"
-          placeholder="예: 빽다방 보정점"
+          placeholder="예: https://place.map.kakao.com/625517208 또는 빽다방 보정점"
           required
         >
         <button id="submitBtn" type="submit" class="btn btn-primary btn-analyze">
-          <span id="btnLabel">매장 검색</span>
+          <span id="btnLabel">리뷰 판독</span>
           <span id="btnSpinner" class="spinner-border spinner-border-sm ms-1 d-none" role="status"></span>
         </button>
       </form>
 
       <div class="d-flex flex-wrap align-items-center gap-2">
         <small class="text-secondary me-1">예시로 눌러보기</small>
+        <button type="button" class="sample-chip" onclick="fillSample('https://place.map.kakao.com/625517208')">카카오맵 URL</button>
+        <button type="button" class="sample-chip" onclick="fillSample('https://map.naver.com/p/entry/place/2069011005')">네이버 지도 URL</button>
         <button type="button" class="sample-chip" onclick="fillSample('오쭈꾸미 홍대본점')">오쭈꾸미 홍대본점</button>
         {% if recent_places %}
           <button type="button" class="sample-chip" data-name="{{ recent_places[0]['store_name'] }}" onclick="fillSample(this.dataset.name)">
@@ -159,7 +162,8 @@
       input.focus();
     }
     document.getElementById('searchForm').addEventListener('submit', function () {
-      document.getElementById('btnLabel').textContent = '검색 중...';
+      const isUrl = /^https?:\/\/|^(kko\.to|naver\.me)\//i.test(document.getElementById('queryInput').value.trim());
+      document.getElementById('btnLabel').textContent = isUrl ? '판독 접수 중...' : '검색 중...';
       document.getElementById('btnSpinner').classList.remove('d-none');
       document.getElementById('submitBtn').disabled = true;
     });
